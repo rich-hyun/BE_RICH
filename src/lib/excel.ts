@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx'
-import { ASSET_KEYS, ASSET_LABELS, type AssetKey, type AssetRecord, type Goal, type Holding, ACCOUNT_LABELS, HOLDING_TYPE_LABELS } from './types'
+import { ASSET_KEYS, ASSET_LABELS, type AssetKey, type AssetRecord, type Goal, type Holding, type LedgerEntry, ACCOUNT_LABELS, HOLDING_TYPE_LABELS } from './types'
 import { parseFlexibleDate } from './date'
 import { computeRecords, totalOf } from './assets'
 
@@ -246,9 +246,24 @@ function recordsSheet(records: AssetRecord[]) {
   return ws
 }
 
-export function exportWorkbook(data: { records: AssetRecord[]; holdings: Holding[]; goals: Goal[] }): Blob {
+function ledgerSheet(entries: LedgerEntry[]) {
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt ?? 0) - (b.createdAt ?? 0))
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['날짜', '내역', '금액 (원)'],
+    ...sorted.map((entry) => [entry.date, entry.description, entry.amount]),
+  ])
+  ws['!cols'] = [{ wch: 14 }, { wch: 50 }, { wch: 18 }]
+  for (let i = 0; i < sorted.length; i++) {
+    const cell = ws[XLSX.utils.encode_cell({ r: i + 1, c: 2 })]
+    cell.z = '#,##0'
+  }
+  return ws
+}
+
+export function exportWorkbook(data: { records: AssetRecord[]; ledgerEntries?: LedgerEntry[]; holdings: Holding[]; goals: Goal[] }): Blob {
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, recordsSheet(data.records), '월별자산입력')
+  XLSX.utils.book_append_sheet(wb, ledgerSheet(data.ledgerEntries ?? []), '월별가계부')
   const h = [...data.holdings].sort((a, b) => b.snapshotDate.localeCompare(a.snapshotDate) || b.marketValue - a.marketValue)
   XLSX.utils.book_append_sheet(
     wb,

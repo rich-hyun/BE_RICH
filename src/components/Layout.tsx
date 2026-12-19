@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
-import { CalendarDays, LineChart, PieChart, LogOut, Moon, Sun, DatabaseBackup, TrendingUp, Users, Eye } from 'lucide-react'
+import { CalendarDays, BookOpen, LineChart, PieChart, LogOut, Moon, Sun, DatabaseBackup, TrendingUp, Users, Eye } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useData } from '@/contexts/DataContext'
 import { useUi } from '@/contexts/UiContext'
@@ -14,6 +14,7 @@ const NAV = [
   { to: '/records', label: '월별 자산', icon: CalendarDays },
   { to: '/dashboard', label: '추이·목표', icon: LineChart },
   { to: '/portfolio', label: '종목·비중', icon: PieChart },
+  { to: '/ledger', label: '월별 가계부', icon: BookOpen },
 ]
 
 const UNIT_OPTIONS: { value: DisplayUnit; label: string }[] = [

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, FileSpreadsheet, Pencil, Plus, Trash2, Wallet } from 'lucide-react'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, FileSpreadsheet, Pencil, Plus, Star, Trash2, Wallet } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
@@ -16,7 +16,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { formatKDate, yearOf } from '@/lib/date'
 
 export default function RecordsPage() {
-  const { records, deleteRecord } = useData()
+  const { records, deleteRecord, setMonthRepresentative } = useData()
   const { canEdit } = useAuth()
   const { confirm, toast } = useUi()
   const [formOpen, setFormOpen] = useState(false)
@@ -25,6 +25,28 @@ export default function RecordsPage() {
   const [year, setYear] = useState('all')
   const [month, setMonth] = useState('all')
   const [desc, setDesc] = useState(true)
+  const [settingRepresentative, setSettingRepresentative] = useState(false)
+
+  const selectRepresentative = async (r: ComputedRecord) => {
+    setSettingRepresentative(true)
+    try {
+      await setMonthRepresentative(r.id, !!r.representativeAt && r.isMonthRepresentative)
+      toast(r.representativeAt && r.isMonthRepresentative ? '월대표 자동 설정으로 변경했습니다.' : '월대표를 설정했습니다.')
+    } catch (e) {
+      toast(firestoreErrorMessage(e), 'error')
+    } finally {
+      setSettingRepresentative(false)
+    }
+  }
+
+  const representativeButton = (r: ComputedRecord) => canEdit && (
+    <Button variant="ghost" size="icon" disabled={settingRepresentative}
+      aria-label={r.representativeAt && r.isMonthRepresentative ? '월대표 자동 설정' : '월대표로 설정'}
+      title={r.representativeAt && r.isMonthRepresentative ? '월대표 자동 설정' : '월대표로 설정'}
+      onClick={() => selectRepresentative(r)}>
+      <Star className={r.representativeAt && r.isMonthRepresentative ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground'} />
+    </Button>
+  )
 
   const computed = useMemo(() => computeRecords(records), [records])
   const latest = computed[computed.length - 1] ?? null
@@ -64,7 +86,7 @@ export default function RecordsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">월별 자산 관리</h1>
-          <p className="mt-1 text-sm text-muted-foreground">날짜별 계좌 잔액을 기록합니다. 같은 달에 여러 번 기록하면 마지막 기록일이 그 달의 대표값이 됩니다.</p>
+          <p className="mt-1 text-sm text-muted-foreground">날짜별 계좌 잔액을 기록합니다. 별 버튼으로 월대표를 직접 설정할 수 있습니다. 자동 설정 시 해당 월의 마지막 기록이 대표값이 됩니다.</p>
         </div>
         <div className="flex gap-2">
           {canEdit && (
@@ -172,7 +194,7 @@ export default function RecordsPage() {
                       <td className="whitespace-nowrap px-4 py-3">
                         <span className="font-semibold">{formatKDate(r.date, true)}</span>
                         {r.isMonthRepresentative && (
-                          <Badge variant="secondary" className="ml-1.5" title="해당 월의 마지막 기록 (월별 대표값)">
+                          <Badge variant="secondary" className="ml-1.5" title={r.representativeAt ? '직접 설정한 월대표' : '자동 설정된 월대표'}>
                             월대표
                           </Badge>
                         )}
@@ -196,6 +218,7 @@ export default function RecordsPage() {
                         <div className="flex justify-end">
                           {canEdit && (
                             <>
+                              {representativeButton(r)}
                               <Button variant="ghost" size="icon" aria-label="수정" onClick={() => openEdit(r)}>
                                 <Pencil />
                               </Button>
@@ -233,6 +256,7 @@ export default function RecordsPage() {
                     <div className="flex">
                       {canEdit && (
                         <>
+                          {representativeButton(r)}
                           <Button variant="ghost" size="icon" aria-label="수정" onClick={() => openEdit(r)}>
                             <Pencil />
                           </Button>

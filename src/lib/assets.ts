@@ -10,14 +10,20 @@ export interface ComputedRecord extends AssetRecord {
   prevTotal: number | null
   delta: number | null // 직전 기록 대비 증감액
   deltaRate: number | null // 직전 기록 대비 증감률 (비율)
-  isMonthRepresentative: boolean // 해당 월의 마지막 기록인지
+  isMonthRepresentative: boolean // 직접 선택한 기록 또는 월 마지막 기록
 }
 
 /** 실제 날짜 기준 오름차순 정렬 후 직전 기록 대비 증감 계산 (저장 순서와 무관) */
 export function computeRecords(records: AssetRecord[]): ComputedRecord[] {
   const sorted = [...records].sort((a, b) => a.date.localeCompare(b.date))
   const lastOfMonth = new Map<string, string>()
-  for (const r of sorted) lastOfMonth.set(monthKey(r.date), r.date)
+  const preferred = new Map<string, AssetRecord>()
+  for (const r of sorted) {
+    const month = monthKey(r.date)
+    lastOfMonth.set(month, r.date)
+    if (r.representativeAt && r.representativeAt >= (preferred.get(month)?.representativeAt ?? 0)) preferred.set(month, r)
+  }
+  for (const [month, r] of preferred) lastOfMonth.set(month, r.date)
   let prev: number | null = null
   return sorted.map((r) => {
     const total = totalOf(r)
@@ -38,14 +44,14 @@ export function computeRecords(records: AssetRecord[]): ComputedRecord[] {
 
 export interface MonthPoint {
   month: string // YYYY-MM
-  date: string // 대표 기록일 (해당 월 마지막 기록)
+  date: string // 대표 기록일
   total: number
   record: ComputedRecord
   delta: number | null // 직전 '기록이 있는 월' 대비
   deltaRate: number | null
 }
 
-/** 월별 대표값 = 해당 월의 마지막 기록일 */
+/** 월별 대표값 = 직접 선택한 기록 또는 해당 월 마지막 기록일 */
 export function monthlyRepresentatives(computed: ComputedRecord[]): MonthPoint[] {
   const reps = computed.filter((r) => r.isMonthRepresentative)
   let prev: number | null = null

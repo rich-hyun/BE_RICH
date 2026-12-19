@@ -69,7 +69,15 @@ service cloud.firestore {
         && data().crypto is int
         && data().gold is int
         && data().cash is int
+        && (!('representativeAt' in data()) || data().representativeAt == null || (data().representativeAt is int && data().representativeAt > 0))
         && optString('memo', 1000);
+    }
+
+    function validLedgerEntry() {
+      return data().keys().hasOnly(['date', 'description', 'amount', 'createdAt', 'updatedAt'])
+        && isIsoDate(data().date)
+        && data().description is string && data().description.size() > 0 && data().description.size() <= 500
+        && data().amount is int && data().amount >= -9007199254740991 && data().amount <= 9007199254740991;
     }
 
     function validHolding() {
@@ -92,7 +100,7 @@ service cloud.firestore {
     // 변경 이력(수정·삭제 직전 문서 보존): 추가 전용, 내용 변경 불가
     function validHistory() {
       return data().keys().hasOnly(['collection', 'docId', 'action', 'label', 'data', 'savedAt'])
-        && data().collection in ['assetRecords', 'holdings', 'etfCompositions', 'goals', 'settings']
+        && data().collection in ['assetRecords', 'ledgerEntries', 'holdings', 'etfCompositions', 'goals', 'settings']
         && data().docId is string && data().docId.size() > 0 && data().docId.size() <= 200
         && data().action in ['update', 'delete']
         && data().label is string && data().label.size() <= 200
@@ -114,6 +122,12 @@ service cloud.firestore {
         allow read: if canRead(userId);
         allow delete: if canWrite(userId);
         allow create, update: if canWrite(userId) && validAssetRecord(recordId);
+      }
+
+      match /ledgerEntries/{entryId} {
+        allow read: if canRead(userId);
+        allow delete: if canWrite(userId);
+        allow create, update: if canWrite(userId) && validLedgerEntry();
       }
 
       match /holdings/{holdingId} {

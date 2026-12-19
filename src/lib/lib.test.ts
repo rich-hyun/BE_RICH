@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx'
 import { computeKpis, computeRecords, goalProgress, monthlyRepresentatives, simulate, yearlySummary } from './assets'
 import { addMonths, monthsBetween, parseFlexibleDate } from './date'
 import { formatAmountInput, formatKRW, parseAmount } from './format'
-import { parseAssetWorkbook } from './excel'
+import { exportWorkbook, parseAssetWorkbook } from './excel'
 import { analyzePortfolio, findComposition, normSymbol, reconcile } from './portfolio'
 import { BACKUP_VERSION, assertNoSecrets, buildBackup, diffBackup, parseBackup, planRestore } from './backup'
 import { DEFAULT_SETTINGS, type AssetRecord, type EtfComposition, type Holding } from './types'
@@ -43,6 +43,28 @@ describe('format', () => {
   })
 })
 
+describe('Excel backup', () => {
+  it('exports assets first, ledger second, and preserves the other sheets', async () => {
+    const blob = exportWorkbook({
+      records: [rec('2026-01-01', 100)],
+      ledgerEntries: [
+        { id: '2', date: '2026-02-01', description: 'Coffee', amount: 4500 },
+        { id: '1', date: '2026-01-01', description: 'Lunch', amount: 12000 },
+      ],
+      holdings: [],
+      goals: [],
+    })
+    const wb = XLSX.read(await blob.arrayBuffer(), { type: 'array' })
+    expect(wb.SheetNames).toEqual(['월별자산입력', '월별가계부', '보유종목', '목표'])
+    expect(XLSX.utils.sheet_to_json(wb.Sheets['월별가계부'], { header: 1 })).toEqual([
+      ['날짜', '내역', '금액 (원)'],
+      ['2026-01-01', 'Lunch', 12000],
+      ['2026-02-01', 'Coffee', 4500],
+    ])
+    expect(parseAssetWorkbook(await blob.arrayBuffer(), []).rows[0].values?.isa).toBe(100)
+  })
+})
+
 describe('assets', () => {
   const records = [rec('2026-04-27', 300), rec('2026-02-24', 100), rec('2026-04-01', 200), rec('2027-01-10', 400)]
   it('sorts by real date and computes deltas', () => {
@@ -56,6 +78,12 @@ describe('assets', () => {
     const m = monthlyRepresentatives(computeRecords(records))
     expect(m.map((x) => x.date)).toEqual(['2026-02-24', '2026-04-27', '2027-01-10'])
     expect(m[1].delta).toBe(200)
+  })
+  it('preserves an explicitly selected monthly representative when later records exist', () => {
+    const selected = records.map((r) => r.date === '2026-04-01' ? { ...r, representativeAt: 1 } : r)
+    const computed = computeRecords(selected)
+    expect(monthlyRepresentatives(computed).map((r) => r.date)).toEqual(['2026-02-24', '2026-04-01', '2027-01-10'])
+    expect(computeKpis(computed, '2027-01-10')?.monthDelta).toBe(200)
   })
   it('yearly summary uses last record per year', () => {
     const y = yearlySummary(computeRecords(records), '2027-03-01')
@@ -223,6 +251,15 @@ describe('backup', () => {
     b.data.assetRecords[0].isa = 999
     expect((await parseBackup(JSON.stringify(b))).integrity).toBe('mismatch')
     await expect(parseBackup(JSON.stringify({ app: 'be-rich', version: 99 }))).rejects.toThrow(/최신/)
+  })
+  it('round trips ledger entries and representative selections, preserving ledger when restoring an older backup', async () => {
+    const entry = { id: 'ledger_1', date: '2026-01-01', description: 'Lunch', amount: 5000 }
+    const input = { ...payload(), ledgerEntries: [entry], assetRecords: [{ ...rec('2026-01-01', 5), representativeAt: 123 }] }
+    const parsed = await parseBackup(JSON.stringify(await buildBackup(input)))
+    expect(parsed.data.ledgerEntries?.[0]).toMatchObject(entry)
+    expect(parsed.data.assetRecords[0].representativeAt).toBe(123)
+    const old = await parseBackup(JSON.stringify({ app: 'be-rich', version: 2, data: payload() }))
+    expect(planRestore(old.data, { ...input, ledgerEntries: [entry] }, 'replace').deletes).toHaveLength(0)
   })
 
   it('migrates an old v1 (flat) backup', async () => {

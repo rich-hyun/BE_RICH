@@ -129,7 +129,7 @@ export function MonthlyDeltaChart({ months }: { months: MonthPoint[] }) {
     <Card>
       <CardHeader>
         <CardTitle>월별 자산 증감</CardTitle>
-        <CardDescription>각 월의 마지막 기록(월 대표값) 기준, 직전 기록 월 대비 · 최근 24개월</CardDescription>
+        <CardDescription>각 월의 대표 기록 기준, 직전 기록 월 대비 · 최근 24개월</CardDescription>
       </CardHeader>
       <CardContent className="h-64">
         {data.length === 0 ? (

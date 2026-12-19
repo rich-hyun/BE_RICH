@@ -1,11 +1,12 @@
-import type { AssetRecord, EtfComposition, Goal, Holding, Settings } from './types'
-import { toAssetRecord, toComposition, toGoal, toHolding, toSettings } from './sanitize'
+import type { LedgerEntry, AssetRecord, EtfComposition, Goal, Holding, Settings } from './types'
+import { toAssetRecord, toLedgerEntry, toComposition, toGoal, toHolding, toSettings } from './sanitize'
 
 /**
- * 백업 파일 형식 (현재 v2)
+ * 백업 파일 형식 (현재 v3)
  *
  *  v1 : { app, version:1, exportedAt, assetRecords, holdings, etfCompositions, goals, settings }   ← 평평한 구조
  *  v2 : { app, version:2, exportedAt, counts, checksum, data:{ assetRecords, holdings, etfCompositions, goals, settings, members } }
+ *  v3 : v2 구조에 ledgerEntries 추가 (이전 백업에는 가계부 데이터 없음)
  *
  * 형식을 바꿀 때는 BACKUP_VERSION 을 올리고 MIGRATIONS 에 "이전 버전 → 다음 버전" 변환 함수를 추가하세요.
  * 그러면 아무리 오래된 백업 파일도 한 단계씩 변환되어 복원됩니다. (파일 내용은 절대 삭제하지 않고 변환만 합니다.)
@@ -14,7 +15,7 @@ import { toAssetRecord, toComposition, toGoal, toHolding, toSettings } from './s
  *       비밀번호, 인증 토큰, UID, Firebase 설정값은 어떤 경로로도 포함되지 않습니다.
  */
 export const BACKUP_APP = 'be-rich'
-export const BACKUP_VERSION = 2
+export const BACKUP_VERSION = 3
 
 export interface BackupMember {
   username: string
@@ -22,6 +23,7 @@ export interface BackupMember {
 }
 
 export interface BackupPayload {
+  ledgerEntries?: LedgerEntry[]
   assetRecords: AssetRecord[]
   holdings: Holding[]
   etfCompositions: EtfComposition[]
@@ -39,9 +41,10 @@ export interface BackupFile {
   data: BackupPayload
 }
 
-export type CollectionKey = 'assetRecords' | 'holdings' | 'etfCompositions' | 'goals'
+export type CollectionKey = 'assetRecords' | 'ledgerEntries' | 'holdings' | 'etfCompositions' | 'goals'
 export const COLLECTION_LABELS: Record<CollectionKey, string> = {
   assetRecords: '월별 자산 기록',
+  ledgerEntries: '월별 가계부',
   holdings: '보유 종목',
   etfCompositions: 'ETF 구성비',
   goals: '목표 자산',
@@ -75,6 +78,7 @@ async function sha256(text: string): Promise<string> {
 export async function buildBackup(p: BackupPayload): Promise<BackupFile> {
   // 알려진 필드만 다시 복사해 의도하지 않은 필드가 섞이지 않게 함
   const data: BackupPayload = {
+    ledgerEntries: (p.ledgerEntries ?? []).map((e) => toLedgerEntry(e.id, { ...e }) ?? e),
     assetRecords: p.assetRecords.map((r) => toAssetRecord(r.id, { ...r }) ?? r).map((r) => ({ ...r, id: r.date })),
     holdings: p.holdings.map((h) => toHolding(h.id, { ...h }) ?? h),
     etfCompositions: p.etfCompositions.map((c) => toComposition(c.id, { ...c }) ?? c),
@@ -89,6 +93,7 @@ export async function buildBackup(p: BackupPayload): Promise<BackupFile> {
     exportedAt: new Date().toISOString(),
     counts: {
       assetRecords: data.assetRecords.length,
+      ledgerEntries: data.ledgerEntries?.length ?? 0,
       holdings: data.holdings.length,
       etfCompositions: data.etfCompositions.length,
       goals: data.goals.length,
@@ -103,6 +108,7 @@ export async function buildBackup(p: BackupPayload): Promise<BackupFile> {
 type Raw = Record<string, unknown>
 /** MIGRATIONS[n] : 버전 n 파일을 버전 n+1 구조로 변환 */
 const MIGRATIONS: Record<number, (o: Raw) => Raw> = {
+  2: (o) => ({ ...o, version: 3 }),
   1: (o) => ({
     app: o.app,
     version: 2,
@@ -214,6 +220,7 @@ export async function parseBackup(text: string): Promise<ParsedBackup> {
 
   const data: BackupData = {
     exportedAt: typeof o.exportedAt === 'string' ? o.exportedAt : '',
+    ledgerEntries: b.ledgerEntries == null ? undefined : list(b.ledgerEntries, toLedgerEntry, COLLECTION_LABELS.ledgerEntries),
     assetRecords: list(b.assetRecords, toAssetRecord, COLLECTION_LABELS.assetRecords).map((r) => ({ ...r, id: r.date })),
     holdings: list(b.holdings, toHolding, COLLECTION_LABELS.holdings),
     etfCompositions: list(b.etfCompositions, toComposition, COLLECTION_LABELS.etfCompositions),
@@ -228,13 +235,14 @@ export async function parseBackup(text: string): Promise<ParsedBackup> {
 export type RestoreMode = 'merge-keep' | 'merge-overwrite' | 'replace'
 
 export interface CurrentData {
+  ledgerEntries?: LedgerEntry[]
   assetRecords: AssetRecord[]
   holdings: Holding[]
   etfCompositions: EtfComposition[]
   goals: Goal[]
 }
 
-type AnyItem = AssetRecord | Holding | EtfComposition | Goal
+type AnyItem = LedgerEntry | AssetRecord | Holding | EtfComposition | Goal
 
 export interface ItemDescription {
   title: string
@@ -245,6 +253,10 @@ const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
 
 export function describeItem(collection: CollectionKey, item: AnyItem): ItemDescription {
   switch (collection) {
+    case 'ledgerEntries': {
+      const e = item as LedgerEntry
+      return { title: e.date + ' ' + e.description, summary: won(e.amount) }
+    }
     case 'assetRecords': {
       const r = item as AssetRecord
       return { title: r.date, summary: `총자산 ${won(r.isa + r.brokerage + r.crypto + r.gold + r.cash)}${r.memo ? ` · ${r.memo.slice(0, 20)}` : ''}` }
@@ -321,9 +333,9 @@ export interface RestoreDiff {
 }
 
 export function diffBackup(data: BackupPayload, current: CurrentData): RestoreDiff[] {
-  return COLLECTIONS.map((collection) => {
+  return COLLECTIONS.filter((collection) => data[collection] !== undefined).map((collection) => {
     const incoming = data[collection] as AnyItem[]
-    const existing = current[collection] as AnyItem[]
+    const existing = (current[collection] ?? []) as AnyItem[]
     const byId = new Map(existing.map((x) => [x.id, x]))
     const byKey = new Map<string, AnyItem>()
     for (const e of existing) {
@@ -372,8 +384,9 @@ export interface RestorePlan {
 export function planRestore(data: BackupPayload, current: CurrentData, mode: RestoreMode): RestorePlan {
   const plan: RestorePlan = { writes: [], deletes: [], unchanged: 0, kept: 0 }
   for (const collection of COLLECTIONS) {
+    if (data[collection] === undefined) continue
     const incoming = data[collection] as AnyItem[]
-    const existing = current[collection] as AnyItem[]
+    const existing = (current[collection] ?? []) as AnyItem[]
     const byId = new Map(existing.map((x) => [x.id, x]))
     const incomingIds = new Set(incoming.map((x) => x.id))
     if (mode === 'replace') for (const e of existing) if (!incomingIds.has(e.id)) plan.deletes.push({ collection, previous: e })
