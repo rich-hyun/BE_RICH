@@ -115,6 +115,16 @@ describe('관리자가 등록한 계정', () => {
     await denied(setDoc(doc(editor, 'users', ADMIN, 'assetRecords', '2026-01-01'), record)) // 검증 규칙은 동일하게 적용
     await denied(setDoc(doc(editor, 'users', EDITOR, 'assetRecords', record.date), record))
   })
+  it('가계부: 수정 계정만 쓰기 가능하며 금액은 정수', async () => {
+    const entry = { date: '2026-04-27', description: 'Lunch', amount: 5000 }
+    const path = ['users', ADMIN, 'ledgerEntries', 'entry1'] as const
+    await setDoc(doc(editor, ...path), entry)
+    expect((await getDoc(doc(viewer, ...path))).data()?.amount).toBe(5000)
+    await denied(updateDoc(doc(viewer, ...path), { amount: 1 }))
+    await denied(updateDoc(doc(editor, ...path), { amount: 1.5 }))
+    await denied(getDoc(doc(other, ...path)))
+    await deleteDoc(doc(editor, ...path))
+  })
   it('권한 부여·해제가 즉시 반영됨', async () => {
     await updateDoc(doc(admin, 'members', VIEWER), { canEdit: true })
     await setDoc(doc(viewer, 'users', ADMIN, 'goals', 'gv'), { targetYear: 2031, targetAmount: 1 })

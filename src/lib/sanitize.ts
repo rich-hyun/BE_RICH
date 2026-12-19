@@ -8,6 +8,7 @@ import {
   THEMES,
   type AccountType,
   type AssetRecord,
+  type LedgerEntry,
   type CompositionQuality,
   type Country,
   type EtfComposition,
@@ -42,8 +43,16 @@ export function toAssetRecord(id: string, d: Raw): AssetRecord | null {
   const date = str(d.date, id)
   if (!isValidISODate(date)) return null
   const r: AssetRecord = { id, date, memo: str(d.memo), isa: 0, brokerage: 0, crypto: 0, gold: 0, cash: 0, createdAt: ts(d.createdAt), updatedAt: ts(d.updatedAt) }
+  if (typeof d.representativeAt === 'number' && Number.isSafeInteger(d.representativeAt) && d.representativeAt > 0) r.representativeAt = d.representativeAt
   for (const k of ASSET_KEYS) r[k] = int(d[k])
   return r
+}
+
+export function toLedgerEntry(id: string, d: Raw): LedgerEntry | null {
+  if (!id || id.includes('/') || id.length > 200 || !isValidISODate(str(d.date))) return null
+  if (typeof d.description !== 'string' || !d.description.trim() || d.description.length > 500) return null
+  if (typeof d.amount !== 'number' || !Number.isSafeInteger(d.amount)) return null
+  return { id, date: str(d.date), description: d.description, amount: d.amount, createdAt: ts(d.createdAt), updatedAt: ts(d.updatedAt) }
 }
 
 const ACCOUNT_TYPES: AccountType[] = ['brokerage', 'isa']

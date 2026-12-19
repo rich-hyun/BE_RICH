@@ -24,7 +24,7 @@ export function KpiGrid({ kpis, goal, thisYear }: { kpis: Kpis; goal: GoalProgre
       <Kpi label="직전 월 대비 증감액" sub={kpis.prevMonth ? `${formatKDate(kpis.prevMonth.date)} 월대표값 대비` : '비교할 이전 월 기록 없음'}>
         <Money value={kpis.monthDelta} sign trend />
       </Kpi>
-      <Kpi label="직전 월 대비 증감률" sub="월별 대표값(월 마지막 기록) 기준">
+      <Kpi label="직전 월 대비 증감률" sub="월별 대표값 기준">
         <Pct value={kpis.monthDeltaRate} sign trend />
       </Kpi>
       <Kpi label="역대 최고 자산" sub={`${formatKDate(kpis.peak.date)} 기록`}>

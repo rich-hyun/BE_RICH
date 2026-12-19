@@ -12,6 +12,7 @@ import { firebaseReady } from '@/lib/firebase'
 const RecordsPage = lazy(() => import('@/pages/RecordsPage'))
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
 const PortfolioPage = lazy(() => import('@/pages/PortfolioPage'))
+const LedgerPage = lazy(() => import('@/pages/LedgerPage'))
 const AccountsPage = lazy(() => import('@/pages/AccountsPage'))
 
 function FullScreenSpinner({ label }: { label: string }) {
@@ -66,6 +67,7 @@ export default function App() {
                 <Route path="/records" element={<Suspense fallback={<FullScreenSpinner label="불러오는 중…" />}><RecordsPage /></Suspense>} />
                 <Route path="/dashboard" element={<Suspense fallback={<FullScreenSpinner label="불러오는 중…" />}><DashboardPage /></Suspense>} />
                 <Route path="/portfolio" element={<Suspense fallback={<FullScreenSpinner label="불러오는 중…" />}><PortfolioPage /></Suspense>} />
+                <Route path="/ledger" element={<Suspense fallback={<FullScreenSpinner label="불러오는 중…" />}><LedgerPage /></Suspense>} />
                 <Route path="/accounts" element={<RequireOwner><Suspense fallback={<FullScreenSpinner label="불러오는 중…" />}><AccountsPage /></Suspense></RequireOwner>} />
               </Route>
               <Route path="*" element={<Navigate to="/records" replace />} />

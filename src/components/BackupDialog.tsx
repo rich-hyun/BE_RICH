@@ -46,14 +46,14 @@ function BackupBody() {
   const stamp = todayKST()
 
   const current = useMemo(
-    () => ({ assetRecords: data.records, holdings: data.holdings, etfCompositions: data.compositions, goals: data.goals }),
-    [data.records, data.holdings, data.compositions, data.goals],
+    () => ({ assetRecords: data.records, ledgerEntries: data.ledgerEntries, holdings: data.holdings, etfCompositions: data.compositions, goals: data.goals }),
+    [data.records, data.ledgerEntries, data.holdings, data.compositions, data.goals],
   )
 
   const downloadJson = useCallback(
     async (name: string) => {
       const b = await buildBackup({
-        assetRecords: data.records,
+        assetRecords: data.records, ledgerEntries: data.ledgerEntries,
         holdings: data.holdings,
         etfCompositions: data.compositions,
         goals: data.goals,
@@ -62,7 +62,7 @@ function BackupBody() {
       })
       downloadBlob(new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' }), name)
     },
-    [data.records, data.holdings, data.compositions, data.goals, data.settings, data.members],
+    [data.records, data.ledgerEntries, data.holdings, data.compositions, data.goals, data.settings, data.members],
   )
 
   const exportJson = async () => {
@@ -192,7 +192,7 @@ function BackupBody() {
             className="justify-start"
             onClick={async () => {
               const { exportWorkbook } = await import('@/lib/excel')
-              downloadBlob(exportWorkbook({ records: data.records, holdings: data.holdings, goals: data.goals }), `be-rich-${stamp}.xlsx`)
+              downloadBlob(exportWorkbook({ records: data.records, ledgerEntries: data.ledgerEntries, holdings: data.holdings, goals: data.goals }), `be-rich-${stamp}.xlsx`)
             }}
           >
             <FileSpreadsheet /> 엑셀(.xlsx) 다운로드 (열람용)
@@ -208,7 +208,7 @@ function BackupBody() {
             <FileText /> 월별 자산 기록 CSV 다운로드 (열람용)
           </Button>
           <Notice className="mt-2">
-            JSON 백업에는 월별 자산 기록 {data.records.length}건 · 보유 종목 {data.holdings.length}건 · ETF 구성비 {data.compositions.length}건 · 목표 {data.goals.length}건 · 설정 ·
+            JSON 백업에는 월별 자산 기록 {data.records.length}건 · 가계부 {data.ledgerEntries.length}건 · 보유 종목 {data.holdings.length}건 · ETF 구성비 {data.compositions.length}건 · 목표 {data.goals.length}건 · 설정 ·
             계정 {data.members.length}개(아이디와 수정 권한만)가 담깁니다. 로그인 비밀번호와 인증 토큰은 포함되지 않습니다. 개인 자산 정보이므로 GitHub 등 공개 장소에 올리지 마세요.
           </Notice>
         </TabsContent>

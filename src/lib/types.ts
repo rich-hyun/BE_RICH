@@ -29,7 +29,17 @@ export interface AssetRecord {
   gold: number
   cash: number
   memo: string
+  representativeAt?: number // 직접 월대표로 선택한 시각
   createdAt?: number // epoch ms
+  updatedAt?: number
+}
+
+export interface LedgerEntry {
+  id: string
+  date: string
+  description: string
+  amount: number
+  createdAt?: number
   updatedAt?: number
 }
 

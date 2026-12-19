@@ -3,8 +3,8 @@ import { collection, deleteDoc, doc, getDocs, limit as qLimit, onSnapshot, order
 import { FirebaseError } from 'firebase/app'
 import { createAuthAccount, getFirebase, usernameToEmail } from '@/lib/firebase'
 import { useAuth } from './AuthContext'
-import { DEFAULT_SETTINGS, type AssetRecord, type EtfComposition, type Goal, type Holding, type Settings } from '@/lib/types'
-import { toAssetRecord, toComposition, toGoal, toHolding, toSettings } from '@/lib/sanitize'
+import { DEFAULT_SETTINGS, type AssetRecord, type LedgerEntry, type EtfComposition, type Goal, type Holding, type Settings } from '@/lib/types'
+import { toAssetRecord, toLedgerEntry, toComposition, toGoal, toHolding, toSettings } from '@/lib/sanitize'
 import { describeItem, planRestore, type BackupData, type CollectionKey, type RestoreMode } from '@/lib/backup'
 import { chunk, newId } from '@/lib/utils'
 
@@ -31,6 +31,10 @@ interface DataValue {
   loading: boolean
   error: string | null
   records: AssetRecord[]
+  ledgerEntries: LedgerEntry[]
+  saveLedgerEntry: (entry: LedgerEntry) => Promise<void>
+  deleteLedgerEntry: (id: string) => Promise<void>
+  setMonthRepresentative: (id: string, automatic?: boolean) => Promise<void>
   holdings: Holding[]
   compositions: EtfComposition[]
   goals: Goal[]
@@ -107,6 +111,7 @@ const BATCH_LIMIT = 240
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const { dataUid: uid, canEdit, isOwner } = useAuth()
+  const [ledgerEntries, setLedgerEntries] = useState<LedgerEntry[]>([])
   const [records, setRecords] = useState<AssetRecord[]>([])
   const [holdings, setHoldings] = useState<Holding[]>([])
   const [compositions, setCompositions] = useState<EtfComposition[]>([])
@@ -122,6 +127,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // 로그아웃 시 메모리에 있던 데이터 즉시 제거
     setRecords([])
+    setLedgerEntries([])
     setHoldings([])
     setCompositions([])
     setGoals([])
@@ -151,6 +157,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       )
     const unsubs = [
       sub('assetRecords', toAssetRecord, setRecords),
+      sub('ledgerEntries', toLedgerEntry, setLedgerEntries),
       sub('holdings', toHolding, setHoldings),
       sub('etfCompositions', toComposition, setCompositions),
       sub('goals', toGoal, setGoals),
@@ -224,9 +231,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     const lbl = (name: CollectionName, item: { id: string }) => describeItem(name, item as never).title
     return {
-      loading: !!uid && loaded.size < 5 && !error,
+      loading: !!uid && loaded.size < 6 && !error,
       error,
       records,
+      ledgerEntries,
       holdings,
       compositions,
       goals,
@@ -237,7 +245,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         const existing = records.find((x) => x.id === id)
         const moved = previousId && previousId !== id ? records.find((x) => x.id === previousId) : undefined
         const base = existing ?? moved
-        const data = clean({ ...r, createdAt: base?.createdAt ?? now(), updatedAt: now() })
+        const data = clean({ ...r, representativeAt: base?.date.slice(0, 7) === id.slice(0, 7) ? base?.representativeAt : undefined, createdAt: base?.createdAt ?? now(), updatedAt: now() })
         const { db } = getFirebase()
         const b = writeBatch(db)
         keep(b, 'assetRecords', id, existing, 'update', id)
@@ -261,10 +269,41 @@ export function DataProvider({ children }: { children: ReactNode }) {
         await commitInChunks(
           rows.map((r) => (b: WriteBatch) => {
             keep(b, 'assetRecords', r.date, byId.get(r.date), 'update', `${r.date} (가져오기로 덮어씀)`)
-            b.set(ref('assetRecords', r.date), clean({ ...r, createdAt: byId.get(r.date)?.createdAt ?? now(), updatedAt: now() }))
+            b.set(ref('assetRecords', r.date), clean({ ...r, representativeAt: byId.get(r.date)?.representativeAt, createdAt: byId.get(r.date)?.createdAt ?? now(), updatedAt: now() }))
           }),
         )
         return rows.length
+      },
+
+      async setMonthRepresentative(id, automatic = false) {
+        const selected = records.find((r) => r.id === id)
+        if (!selected) throw new Error('자산 기록을 찾을 수 없습니다.')
+        const month = selected.date.slice(0, 7)
+        const batch = writeBatch(getFirebase().db)
+        const timestamp = now()
+        for (const record of records.filter((r) => r.date.startsWith(month))) {
+          const next = !automatic && record.id === id ? timestamp : null
+          if (next === null && !record.representativeAt) continue
+          keep(batch, 'assetRecords', record.id, record, 'update', record.date)
+          batch.update(ref('assetRecords', record.id), { representativeAt: next, updatedAt: timestamp })
+        }
+        await batch.commit()
+      },
+
+      async saveLedgerEntry(entry) {
+        if (!toLedgerEntry(entry.id, { ...entry })) throw new Error('날짜, 내역, 금액을 확인하세요.')
+        const prev = ledgerEntries.find((e) => e.id === entry.id)
+        await commitInChunks([(b) => {
+          keep(b, 'ledgerEntries', entry.id, prev, 'update', prev ? lbl('ledgerEntries', prev) : entry.id)
+          b.set(ref('ledgerEntries', entry.id), clean({ ...entry, createdAt: prev?.createdAt ?? now(), updatedAt: now() }))
+        }])
+      },
+      async deleteLedgerEntry(id) {
+        const prev = ledgerEntries.find((e) => e.id === id)
+        await commitInChunks([(b) => {
+          keep(b, 'ledgerEntries', id, prev, 'delete', prev ? lbl('ledgerEntries', prev) : id)
+          b.delete(ref('ledgerEntries', id))
+        }])
       },
 
       async saveHolding(h) {
@@ -356,7 +395,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
       async restore(data, mode, options) {
         if (!isOwner) throw new Error('백업 복원은 관리자만 할 수 있습니다.')
-        const plan = planRestore(data, { assetRecords: records, holdings, etfCompositions: compositions, goals }, mode)
+        const plan = planRestore(data, { assetRecords: records, ledgerEntries, holdings, etfCompositions: compositions, goals }, mode)
         const ops: ((b: WriteBatch) => void)[] = []
         for (const w of plan.writes)
           ops.push((b) => {
@@ -423,10 +462,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
           return
         }
         const name = entry.collection
-        const conv = { assetRecords: toAssetRecord, holdings: toHolding, etfCompositions: toComposition, goals: toGoal }[name]
+        const conv = { assetRecords: toAssetRecord, ledgerEntries: toLedgerEntry, holdings: toHolding, etfCompositions: toComposition, goals: toGoal }[name]
         const item = conv(entry.docId, entry.data)
         if (!item) throw new Error('이 이력은 현재 형식으로 복원할 수 없습니다.')
-        const current = ({ assetRecords: records, holdings, etfCompositions: compositions, goals }[name] as { id: string }[]).find((x) => x.id === entry.docId)
+        const current = ({ assetRecords: records, ledgerEntries, holdings, etfCompositions: compositions, goals }[name] as { id: string }[]).find((x) => x.id === entry.docId)
         await commitInChunks([
           (b) => {
             keep(b, name, entry.docId, current, 'update', `${entry.label} (이전 버전 복원으로 덮어씀)`)
@@ -456,7 +495,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         await deleteDoc(doc(getFirebase().db, 'members', memberUid))
       },
     }
-  }, [uid, loaded, error, records, holdings, compositions, goals, settings, sharedSettings, members, lastBackupAt, isOwner, requireUid, commitInChunks])
+  }, [uid, loaded, error, records, ledgerEntries, holdings, compositions, goals, settings, sharedSettings, members, lastBackupAt, isOwner, requireUid, commitInChunks])
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
